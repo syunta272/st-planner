@@ -3,7 +3,7 @@ import { addDays, dow, isHoliday } from "./dates.js";
 import { sampleState, PRESETS, newId } from "./defaults.js";
 import * as SC from "./schedule.js";
 import { buildIcs } from "./ics.js";
-import { mergeStates } from "./sync.js";
+import { mergeStates, joinStates } from "./sync.js";
 
 const results = [];
 const check = (name, ok, detail = "") => results.push({ name, ok: !!ok, detail });
@@ -177,6 +177,19 @@ for (const includeToday of [false, true]) {
   check("[同期] チェックは日付ごとに、あとで変えた方を使う", m.done[d1].includes(k1) && m.done[d2].includes(k2));
   check("[同期] 設定はあとで保存した方を使う", m.settings.targetRate === 80);
   check("[同期] どちらから合わせても同じ結果", JSON.stringify(m.done) === JSON.stringify(m2.done) && m.logs.length === m2.logs.length);
+}
+
+// 4f. 2台目をつなぐ: 2台目で初回設定をしても、先に使っていた方の計画を残す
+for (const order of ["2台目があとで保存", "1台目があとで保存"]) {
+  const main = sampleState(); Object.assign(main.settings, { setupDone: true, setupDate: "2026-10-22" });
+  main.plan = SC.generatePlan(main, "2026-11-01"); main.logs = [{ id: "m1", date: "2026-11-02", area: 0, minutes: 30 }];
+  const sub = sampleState(); Object.assign(sub.settings, { setupDone: true, setupDate: "2026-12-14", qStart: "2026-12-15", qEnd: "2027-01-31" });
+  sub.plan = SC.generatePlan(sub, "2026-12-15"); sub.logs = [{ id: "s1", date: "2026-12-14", area: 1, minutes: 10 }];
+  if (order === "2台目があとで保存") { main.savedAt = 100; sub.savedAt = 200; } else { main.savedAt = 200; sub.savedAt = 100; }
+  for (const [label, j] of [["2台目からつなぐ", joinStates(sub, main)], ["1台目からつなぐ", joinStates(main, sub)]]) {
+    check(`[2台目をつなぐ/${order}/${label}] 先に使っていた方の計画と設定が残る`, j.settings.qStart === main.settings.qStart && JSON.stringify(j.plan.m["2026-11-02"]) === JSON.stringify(main.plan.m["2026-11-02"]), j.settings.qStart);
+    check(`[2台目をつなぐ/${order}/${label}] 記録は両方残る`, ["m1", "s1"].every(id => j.logs.some(l => l.id === id)));
+  }
 }
 
 // 5. 回ごとの問題集は回と問題番号で割り振る

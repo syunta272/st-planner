@@ -2,7 +2,7 @@
 // デスクトップアプリ(Tauri)ではアプリ用フォルダの data.json、ブラウザで開いたときは localStorage に置く。
 // 同期フォルダ(iCloud Driveなど)を選ぶと、そこの data.json を2台のパソコンで読み書きする。
 // どこに保存するかは、データとは別にアプリ用フォルダの config.json に持つ(データを開く前に場所がわかるように)。
-import { mergeStates } from "./sync.js";
+import { mergeStates, joinStates } from "./sync.js";
 
 const KEY = "st-planner-state-v1";
 const FILE = "data.json";
@@ -105,8 +105,11 @@ export async function checkExternal(state) {
 export async function connectFolder(dir, state) {
   const { fs } = tauri(), path = join(dir, FILE);
   if (!(await fs.exists(dir))) await fs.mkdir(dir, { recursive: true });
+  // iCloud がまだファイルを届けていないとき(中身のない「.data.json.icloud」だけがある)は、上書きしないで待ってもらう
+  if (!(await fs.exists(path)) && (await fs.exists(join(dir, "." + FILE + ".icloud"))))
+    throw new Error("iCloudがもう1台のデータをまだ届けていません。1〜2分待ってから、もう一度押してください。");
   let next = state, found = false;
-  if (await fs.exists(path)) { next = mergeStates(state, JSON.parse(await fs.readTextFile(path))); found = true; }
+  if (await fs.exists(path)) { next = joinStates(state, JSON.parse(await fs.readTextFile(path))); found = true; }
   next.savedAt = Date.now();
   const text = JSON.stringify(next);
   await fs.writeTextFile(path, text);
